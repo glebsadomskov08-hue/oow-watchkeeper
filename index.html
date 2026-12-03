@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<title>OOW Watchkeeper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday learning tool, precise like bridge equipment
+   IDEA an ECDIS chart: lessons are waypoints on a planned route, alarms look like real alarm bars
+   PICTURE the route chart with depth zones, coastline and Cape Doob light; in Эфир a VHF set display
+   COLOUR S-52 day palette (pale sea, depth blues, buff land), route orange, magenta nav accents; night mode = ECDIS night
+   TYPE IBM Plex Sans + IBM Plex Mono for figures, courses, positions
+   LAYOUT phone first: header with miles and watches, one view, bottom tab bar; centred column on wide screens */
+:root{color-scheme:light dark;
+--bg:light-dark(#eef7fb,#06141d);--sea2:light-dark(#d3ebf4,#0a2230);--sea3:light-dark(#aed7e8,#0e3044);
+--land:light-dark(#e8dcae,#2a2716);--landedge:light-dark(#a8925a,#5b5330);
+--panel:light-dark(#ffffff,#0c1e2a);--line:light-dark(#bcd4df,#1f3d50);
+--ink:light-dark(#0d2230,#dce8ef);--mute:light-dark(#46616f,#90a9b7);
+--route:light-dark(#d9530b,#ff8a4c);--mag:light-dark(#ad1269,#ef62b3);
+--ok:light-dark(#157a44,#45d283);--bad:light-dark(#c41f2e,#ff6470);
+--okbg:light-dark(#e2f4e9,#0d2a1c);--badbg:light-dark(#fbe5e7,#2e1216);
+--screen:#07131b;--scrink:#9fe3ff;--amber:#ffb020}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+.app{max-width:600px;margin:0 auto;min-height:100%;display:flex;flex-direction:column}
+.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(10px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px))}
+.brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:17px;letter-spacing:-.01em}
+.chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.chip{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:3px 8px;font-size:13px;white-space:nowrap}
+.chip b{font-family:"IBM Plex Mono",monospace;font-weight:600}
+main{flex:1;padding:16px max(16px,env(safe-area-inset-left,0px)) calc(96px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-right,0px))}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--panel);border-top:1px solid var(--line);padding:6px max(8px,env(safe-area-inset-left,0px)) calc(6px + env(safe-area-inset-bottom,0px))}
+.tabs div{max-width:600px;margin:0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.tab{background:none;border:0;border-radius:8px;padding:6px 2px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:13px;color:var(--mute);min-height:52px}
+.tab svg{width:22px;height:22px}
+.tab[aria-current=true]{color:var(--route);background:color-mix(in srgb,var(--route) 10%,transparent);font-weight:600}
+h1{font-size:30px;line-height:1.1;letter-spacing:-.02em;margin:4px 0 6px}
+h2{font-size:20px;line-height:1.2;margin:22px 0 10px;letter-spacing:-.01em}
+.lead{color:var(--mute);margin:0 0 14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.rankbar{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:center}
+.rankbar .big{grid-row:span 2;font-family:"IBM Plex Mono",monospace;font-size:30px;font-weight:600;line-height:1}
+.meter{height:8px;border-radius:4px;background:var(--sea2);overflow:hidden}
+.meter i{display:block;height:100%;background:var(--route);border-radius:4px}
+.chart{position:relative;margin-top:14px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg)}
+.chart svg.bgc{position:absolute;inset:0;width:100%;height:100%}
+.wp{position:absolute;width:64px;height:64px;border-radius:50%;border:3px solid var(--route);background:var(--panel);display:grid;place-items:center;font:600 15px "IBM Plex Mono",monospace;padding:0}
+.wp.done{background:var(--route);color:#fff}
+.wp.next{box-shadow:0 0 0 6px color-mix(in srgb,var(--route) 25%,transparent);animation:ping 2s ease-in-out infinite}
+.wp.soon{border-style:dashed;border-color:var(--mute);color:var(--mute);cursor:default}
+@keyframes ping{50%{box-shadow:0 0 0 12px color-mix(in srgb,var(--route) 8%,transparent)}}
+@media (prefers-reduced-motion:reduce){.wp.next{animation:none}}
+.wpl{position:absolute;font-size:14px;line-height:1.3;background:color-mix(in srgb,var(--bg) 82%,transparent);padding:4px 6px;border-radius:6px}
+.wpl b{display:block;font-size:15px}
+.wpl span{color:var(--mute)}
+.btn{border:0;border-radius:10px;background:var(--route);color:#fff;font-weight:600;padding:13px 18px;min-height:48px;width:100%;font-size:16px}
+.btn.ghost{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+.btn:disabled{opacity:.45;cursor:default}
+.opts{display:grid;gap:8px}
+.opt{text-align:left;border:1.5px solid var(--line);background:var(--panel);border-radius:10px;padding:12px 14px;min-height:48px;font-size:16px}
+.opt:hover{border-color:var(--mute)}
+.opt.sel{border-color:var(--route);background:color-mix(in srgb,var(--route) 9%,var(--panel))}
+.opt.right{border-color:var(--ok);background:var(--okbg)}
+.opt.wrong{border-color:var(--bad);background:var(--badbg)}
+#lesson{position:fixed;inset:0;z-index:20;background:var(--bg);display:flex;flex-direction:column;overflow:auto}
+.lwrap{max-width:600px;width:100%;margin:0 auto;flex:1;display:flex;flex-direction:column;padding:calc(12px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.lhead{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.x{background:none;border:0;width:44px;height:44px;font-size:26px;color:var(--mute)}
+.segs{flex:1;display:flex;gap:4px}
+.segs i{flex:1;height:8px;border-radius:4px;background:var(--sea2)}
+.segs i.on{background:var(--route)}
+.qtype{font-size:14px;color:var(--mag);font-weight:600;margin:0 0 4px}
+.qtext{font-size:21px;line-height:1.3;font-weight:600;margin:0 0 16px;letter-spacing:-.01em}
+.lbody{flex:1}
+.fb{border-radius:10px;padding:12px 14px;margin:14px 0 12px;font-size:15px}
+.fb.ok{background:var(--okbg);border:1px solid var(--ok)}
+.fb.no{background:var(--badbg);border:1px solid var(--bad)}
+.fb b{display:block;font-size:16px;margin-bottom:2px}
+.ecdis{background:var(--screen);border-radius:10px;border:6px solid #1b2a33;color:var(--scrink);margin-bottom:14px;overflow:hidden}
+.ecdis .bar{background:var(--bad);color:#fff;font:600 14px "IBM Plex Mono",monospace;padding:8px 10px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.ecdis .bar.amb{background:var(--amber);color:#1a1200}
+.ecdis svg{display:block;width:100%;height:150px}
+.ecdis .data{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));font:500 13px "IBM Plex Mono",monospace;border-top:1px solid #1f3646}
+.ecdis .data div{padding:6px 8px;border-right:1px solid #1f3646}
+.trap{display:grid;gap:8px;margin-bottom:14px}
+.trap div{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel)}
+.trap small{display:block;color:var(--mute);font-size:13px}
+.trap .mt{border-color:var(--mag)}
+.slots{min-height:58px;border-bottom:2px solid var(--line);display:flex;flex-wrap:wrap;gap:6px;padding:6px 0 10px;margin-bottom:14px}
+.pool{display:flex;flex-wrap:wrap;gap:6px}
+.tok{border:1.5px solid var(--line);background:var(--panel);border-radius:8px;padding:8px 11px;font-size:15px;min-height:42px}
+.tok.used{visibility:hidden}
+.radio{background:#1b252c;border-radius:14px;padding:12px;color:#d9e4ea;display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center}
+.lcd{background:#a9c9a0;color:#14240f;border-radius:6px;padding:8px 12px;font-family:"IBM Plex Mono",monospace;min-width:108px}
+.lcd .ch{font-size:40px;font-weight:600;line-height:1}
+.lcd small{font-size:13px;display:block}
+.rinfo{font-size:14px}
+.sig{display:flex;gap:3px;align-items:flex-end;height:26px;margin-top:6px}
+.sig i{width:7px;background:#3c4a53;border-radius:2px}
+.sig.on i{background:#7ee08a}
+.ctrls{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:12px 0}
+.ctrls label{font-size:14px;color:var(--mute);display:grid;gap:4px}
+select,input{font:inherit;font-size:16px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:9px 10px;min-height:44px;width:100%}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:var(--panel);padding:9px 4px;font-size:14px;min-height:44px}
+.seg button[aria-pressed=true]{background:var(--route);color:#fff;font-weight:600}
+.clip{margin-bottom:12px}
+.cliphead{display:flex;gap:12px;align-items:center;margin-bottom:10px}
+.play{width:52px;height:52px;flex:none;border-radius:50%;border:0;background:var(--route);color:#fff;display:grid;place-items:center}
+.clip h3{margin:0;font-size:17px}
+.clip .meta{font-size:13px;color:var(--mute)}
+details{margin-top:10px;font-size:15px}
+summary{cursor:pointer;color:var(--mag);font-weight:600}
+.tx{font-family:"IBM Plex Mono",monospace;font-size:14px;background:var(--sea2);border-radius:8px;padding:10px;margin-top:6px;white-space:pre-wrap}
+.dict{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.dict label{font-size:13px;color:var(--mute);display:grid;gap:3px}
+.links a{display:block;padding:10px 0;border-top:1px solid var(--line);color:var(--mag);font-weight:600;text-decoration:none}
+.cats{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;margin:10px 0 6px}
+.cat{flex:none;border:1px solid var(--line);background:var(--panel);border-radius:16px;padding:6px 12px;font-size:14px;min-height:36px}
+.cat[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.term{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:12px 0;border-bottom:1px solid var(--line)}
+.term b{font-size:17px}
+.term .ru{color:var(--ink)}
+.term .ex{grid-column:1/2;color:var(--mute);font-size:14px;font-style:italic}
+.term .tag{font-size:13px;color:var(--mag)}
+.say{grid-row:1/4;grid-column:2;align-self:center;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stat{padding:12px}
+.stat .n{font:600 26px/1 "IBM Plex Mono",monospace}
+.stat .l{font-size:13px;color:var(--mute);margin-top:4px}
+.row{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 3.2em;gap:10px;align-items:center;padding:7px 0;font-size:14px}
+.row .v{font-family:"IBM Plex Mono",monospace;text-align:right}
+.log{font-size:14px;border-top:1px solid var(--line);padding:8px 0;display:flex;justify-content:space-between;gap:10px}
+.note{font-size:13px;color:var(--mute)}
+.done-screen{text-align:center;padding-top:30px}
+.done-screen .big{font:600 56px/1 "IBM Plex Mono",monospace;color:var(--route)}
+</style>
+</head><body>
+
+
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12.5" fill="none" stroke="var(--route)" stroke-width="2"/><path d="M14 4 L18 16 L14 13.5 L10 16 Z" fill="var(--route)"/><path d="M14 18v6M11 21h6" stroke="var(--ink)" stroke-width="1.6"/></svg>
+      OOW Watchkeeper
+    </div>
+    <div class="chips"><span class="chip"><b id="cMiles">0</b> nm</span><span class="chip" id="cStreak">0 вахт</span></div>
+  </header>
+  <main id="view"></main>
+</div>
+<nav class="tabs" aria-label="Разделы"><div id="tabs"></div></nav>
+<div id="lesson" hidden></div>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+
+const RANKS=[[0,'Кадет'],[50,'Матрос'],[120,'3-й помощник'],[220,'2-й помощник'],[350,'Старший помощник'],[500,'Капитан']];
+
+const UNITS=[
+{id:'u1',name:'Алфавит и цифры ИМО',sub:'Alfa, Bravo, tree, fife, niner',topic:'Цифры и алфавит',x:.5,qs:[
+ {t:'choice',q:'Как по правилам ИМО произносится цифра 3 в радиообмене?',o:['Tree','Three','Tri','Free'],a:0,e:'В SMCP цифры произносятся особым образом: 3 = tree, 5 = fife, 9 = niner. Так их не спутать в эфире.'},
+ {t:'choice',q:'Передайте позывной UBRL9 по фонетическому алфавиту.',o:['Uniform Bravo Romeo Lima Niner','Union Bravo Romeo London Nine','Uniform Beta Romeo Lima Niner','Uncle Bravo Romeo Lima Nine'],a:0,e:'Буквы передаются словами фонетического алфавита МСЭ/ИМО, цифра 9 произносится niner.'},
+ {t:'choice',q:'Как правильно передать курс 095°?',o:['Course zero-niner-fife degrees','Course ninety-five degrees','Course nine-five','Course zero ninety five'],a:0,e:'Курсы и пеленги передаются тремя цифрами, каждая отдельно.'},
+ {t:'choice',q:'Как передать время 14:30 UTC?',o:['One-four-tree-zero UTC','Fourteen thirty UTC','Half past two UTC','One-four-three-zero o’clock'],a:0,e:'Время передается в 24-часовом формате, по одной цифре.'},
+ {t:'build',q:'Соберите доклад о месте судна по SMCP.',w:['My position','is','bearing','zero-niner-zero degrees','from','Cape Doob lighthouse,','distance','tree miles.'],e:'Структура SMCP: bearing ... degrees from ... , distance ... miles. Мыс Дооб на входе в Цемесскую бухту.'}]},
+{id:'u2',name:'Маркеры сообщений',sub:'INSTRUCTION, ADVICE, WARNING',topic:'Маркеры',x:.74,qs:[
+ {t:'choice',q:'СУДС передает: «Do not overtake the vessel ahead». Это обязательное указание берегового органа. Какой маркер?',o:['INSTRUCTION','ADVICE','WARNING','INFORMATION'],a:0,e:'INSTRUCTION передает только орган с полномочиями, например СУДС. Указание обязательно к исполнению.'},
+ {t:'choice',q:'«Dangerous wreck in position ...». Какой маркер подходит?',o:['WARNING','INSTRUCTION','INTENTION','REQUEST'],a:0,e:'WARNING сообщает об опасности для других судов.'},
+ {t:'choice',q:'После какого маркера решение, выполнять ли сказанное, остается за получателем?',o:['ADVICE','INSTRUCTION','WARNING','ANSWER'],a:0,e:'ADVICE это рекомендация: решение принимает капитан получающего судна.'},
+ {t:'choice',q:'Вы сообщаете о своем маневре: «... I will alter course to starboard». Какой маркер?',o:['INTENTION','ADVICE','QUESTION','INSTRUCTION'],a:0,e:'INTENTION сообщает о собственных навигационных действиях.'},
+ {t:'build',q:'Соберите ответ на запрос СУДС о времени прибытия.',w:['ANSWER.','My ETA','at','pilot station','is','one-six-zero-zero','UTC.'],e:'Ответ на QUESTION всегда начинается с маркера ANSWER.'}]},
+{id:'u3',name:'Бедствие и срочность',sub:'MAYDAY, PAN-PAN, SECURITE',topic:'Бедствие',x:.38,qs:[
+ {t:'choice',q:'Судно тонет, нужна немедленная помощь. С какого сигнала начинается вызов?',o:['MAYDAY','PAN-PAN','SECURITE','ALL STATIONS'],a:0,e:'MAYDAY это сигнал бедствия: угроза судну или людям, нужна немедленная помощь.'},
+ {t:'choice',q:'Человек за бортом, непосредственной угрозы судну нет. Какой сигнал обычно используется?',o:['PAN-PAN','MAYDAY','SECURITE','INTENTION'],a:0,e:'PAN-PAN это сигнал срочности. Если жизни грозит непосредственная опасность, капитан может объявить бедствие.'},
+ {t:'choice',q:'Вы передаете предупреждение о дрейфующем буе без огня. Сигнал?',o:['SECURITE','MAYDAY','PAN-PAN','REQUEST'],a:0,e:'SECURITE это сигнал безопасности, для навигационных и метеопредупреждений.'},
+ {t:'choice',q:'Сколько раз произносится MAYDAY в начале сообщения о бедствии?',o:['Три раза','Один раз','Два раза','Пять раз'],a:0,e:'Сигнал бедствия, название судна и позывной повторяются трижды.'},
+ {t:'build',q:'Соберите сообщение о бедствии.',w:['MAYDAY.','This is','motor vessel Ushakov.','I am sinking','after collision.','I require','immediate assistance.'],e:'Фразы I am sinking after collision и I require immediate assistance взяты из SMCP.'}]},
+{id:'u4',name:'СУДС и лоцман',sub:'VTS, pilot, helm orders',topic:'СУДС и лоцман',x:.24,qs:[
+ {t:'choice',q:'Что означает «Stand by on VHF channel one-four»?',o:['Слушать 14-й канал и ждать вызова','Перейти на 14-й канал и сразу доложить','Выключить 14-й канал','Повторить сообщение на 14-м канале'],a:0,e:'Stand by on channel ... : перейти на канал и ждать, пока вызовут.'},
+ {t:'choice',q:'Лоцман: «Make a lee on port side». Что нужно сделать?',o:['Маневром прикрыть левый борт от ветра и волны для посадки лоцмана','Положить руль лево на борт','Спустить трап по правому борту','Застопорить машину'],a:0,e:'Make a lee: создать укрытие от ветра и волны у борта посадки.'},
+ {t:'choice',q:'Вахтенный помощник: «Starboard ten». Что отвечает рулевой сразу?',o:['Starboard ten','OK, starboard','Ten to starboard, sir','Yes'],a:0,e:'Рулевой точно репетует команду, а после исполнения докладывает: Wheel starboard ten.'},
+ {t:'choice',q:'СУДС: «What is your draught?» Правильный ответ:',o:['ANSWER. My draught is eight decimal fife metres.','Eight and half meters, over.','My draft is good.','ANSWER. Eight point five feet.'],a:0,e:'Число передается по цифрам, десятичная точка: decimal, единицы указываются.'},
+ {t:'build',q:'Соберите запрос лоцмана.',w:['QUESTION.','What is','the boarding time','of the pilot','at','pilot station?'],e:'Запрос начинается с маркера QUESTION.'}]},
+{id:'u5',name:'Тревоги ЭКНИС и радара',sub:'Цифровой мостик',topic:'Тревоги',x:.56,qs:[
+ {t:'alarm',bar:'CROSS TRACK LIMIT EXCEEDED',lvl:'r',data:['XTE 0.18 NM S','LIMIT 0.10 NM','COG 087°'],q:'Что сообщает ЭКНИС?',o:['Судно сошло с линии маршрута больше допустимого','Судно подходит к путевой точке','Потерян сигнал GPS','Цель на опасном сближении'],a:0,e:'Cross track error (XTE): боковое отклонение от линии маршрута. Здесь 0,18 мили при лимите 0,10.'},
+ {t:'alarm',bar:'SAFETY CONTOUR AHEAD: CROSSING IN 4 MIN',lvl:'r',data:['SAF CONT 10 M','DRAUGHT 8.5 M','SOG 11.2 KN'],q:'Что значит эта тревога?',o:['Через 4 минуты судно пересечет изобату безопасности: риск посадки на мель','Через 4 минуты смена вахты','Через 4 минуты кончится маршрут','Датчик глубины неисправен'],a:0,e:'Safety contour (изобата безопасности) отделяет безопасные глубины для вашей осадки от опасных.'},
+ {t:'alarm',bar:'POSITION SENSOR LOST: GNSS 1',lvl:'a',data:['MODE DR','LAST FIX 12:41','HDG 091°'],q:'Как работает ЭКНИС после этой тревоги?',o:['Перешла на счисление (DR), место нужно контролировать другими способами','Остановила судно','Переключила радар на другой диапазон','Продолжает работать как обычно, действий не нужно'],a:0,e:'DR = dead reckoning, счисление. Место нужно проверять по радару, пеленгам, второму приемнику.'},
+ {t:'alarm',bar:'CPA/TCPA ALARM: TARGET 07',lvl:'r',data:['CPA 0.3 NM','TCPA 6.5 MIN','BRG 042°'],q:'Что означает тревога?',o:['Цель 07 пройдет в 0,3 мили через 6,5 минуты: опасное сближение','Цель 07 потеряна','До цели 6,5 мили','Цель 07 стоит на якоре'],a:0,e:'CPA: дистанция кратчайшего сближения, TCPA: время до него.'},
+ {t:'choice',q:'Как доложить капитану по тревоге CPA?',o:['Captain, vessel on starboard bow, CPA zero decimal tree miles in six minutes. I intend to alter course to starboard.','Captain, alarm is ringing.','Captain, radar is not good, come please.','Captain, target seven, I don’t know.'],a:0,e:'Доклад: что, где, цифры, ваше намерение. Коротко и по цифрам.'}]},
+{id:'u6',name:'Ловушка переводчика',sub:'Где ошибся машинный перевод',topic:'Машинный перевод',x:.72,qs:[
+ {t:'trap',en:'Keep clear of the fairway.',mt:'Держите фарватер в чистоте.',q:'В чем опасность перевода?',o:['Смысл другой: нужно держаться в стороне от фарватера, не входить в него','Перевод верный','Ошибка только в стиле','Нужно было написать «фарватер свободен»'],a:0,e:'Keep clear of: держаться в стороне, не мешать. Машина поняла clear как «чистый».'},
+ {t:'trap',en:'Vessel on your starboard bow.',mt:'Судно на вашем правом луке.',q:'Что произошло?',o:['Bow переведено как «лук» вместо «скула/нос»: место цели непонятно','Перевод верный','Перепутаны правый и левый борт','Ошибка в слове «судно»'],a:0,e:'On the starboard bow: справа по носу. Многозначные термины машина часто переводит бытовым значением.'},
+ {t:'trap',en:'Alter course to one-fife-zero.',mt:'Измените курс на 105.',q:'Где опасная ошибка?',o:['Цифры переставлены: нужен курс 150, а не 105','Ошибки нет','Нужно было перевести «поверните»','Ошибка в слове course'],a:0,e:'Распознавание речи плюс перевод легко путают цифры. Разница 45 градусов на вахте критична.'},
+ {t:'trap',en:'Let go the anchor.',mt:'Оставьте якорь в покое.',q:'Что не так?',o:['Команда перевернута: let go anchor значит «отдать якорь»','Перевод верный','Нужно «поднимите якорь»','Ошибка только в стиле'],a:0,e:'Let go anchor: отдать якорь. Heave up anchor: выбирать якорь.'},
+ {t:'trap',en:'You are standing into danger.',mt:'Вы стоите в опасности.',q:'Чего не передал перевод?',o:['Смысл «вы идете навстречу опасности», нужно немедленно действовать','Ничего, все верно','Слово danger переведено неверно','Перевод верный, но грубый'],a:0,e:'Standing into danger: судно движется к опасности. Это сигнал к немедленным действиям.'}]},
+{id:'u7',name:'Якорь и швартовка',sub:'Скоро',topic:'',x:.4,qs:[]},
+{id:'u8',name:'Аварийные тревоги',sub:'Скоро',topic:'',x:.22,qs:[]}];
+
+const CLIPS=[
+ {ch:'14',title:'Вызов СУДС',say:'Novorossiysk Traffic, Novorossiysk Traffic. This is motor vessel Sea Breeze, Sea Breeze. Over.',text:'Novorossiysk Traffic, Novorossiysk Traffic.\nThis is motor vessel Sea Breeze, Sea Breeze. Over.',q:'Кто кого вызывает?',o:['Судно Sea Breeze вызывает СУДС Новороссийска','СУДС вызывает Sea Breeze','Лоцман вызывает Sea Breeze','Sea Breeze передает бедствие'],a:0},
+ {ch:'14',title:'Указание СУДС',say:'Sea Breeze, this is Novorossiysk Traffic. Instruction. Do not enter the fairway. Wait at anchorage number tree. Over.',text:'Sea Breeze, this is Novorossiysk Traffic.\nINSTRUCTION. Do not enter the fairway.\nWait at anchorage number tree. Over.',q:'Что приказано судну?',o:['Не входить в фарватер и ждать на якорной стоянке № 3','Войти в фарватер и встать к причалу 3','Ждать лоцмана у буя 3','Сменить канал на 3'],a:0},
+ {ch:'16',title:'Навигационное предупреждение',say:'Say-cure-ee-tay, say-cure-ee-tay, say-cure-ee-tay. All ships, all ships. This is Novorossiysk Radio. Navigational warning. Unlit buoy adrift in position four four degrees tree eight minutes North, zero tree seven degrees four seven minutes East. Out.',text:'SECURITE, SECURITE, SECURITE.\nAll ships, this is Novorossiysk Radio.\nNavigational warning. Unlit buoy adrift in position\n44°38\' N, 037°47\' E. Out.',q:'О чем предупреждение?',o:['Дрейфующий буй без огня','Затонувшее судно','Закрытие порта','Учения ВМФ'],a:0},
+ {ch:'16',title:'Срочность: человек за бортом',say:'Pahn pahn, pahn pahn, pahn pahn. All stations, all stations. This is Ocean Star, Ocean Star. Man overboard in vicinity of Cape Doob. Request all vessels keep sharp lookout and report. Over.',text:'PAN-PAN ×3. All stations, this is Ocean Star.\nMan overboard in vicinity of Cape Doob.\nRequest all vessels keep sharp lookout and report. Over.',q:'О чем просит Ocean Star?',o:['Внимательно наблюдать и докладывать: человек за бортом у мыса Дооб','Прислать буксир к мысу Дооб','Не подходить к мысу Дооб','Обойти судно с кормы'],a:0},
+ {ch:'14',title:'Погода',say:'All ships, this is Novorossiysk Traffic. Warning. Visibility reduced to zero decimal fife miles in fog. Bora expected. Wind North East, force eight. Out.',text:'All ships, this is Novorossiysk Traffic.\nWARNING. Visibility reduced to 0.5 miles in fog.\nBora expected. Wind NE, force 8. Out.',q:'Какая ожидается видимость и ветер?',o:['0,5 мили, северо-восточный 8 баллов (бора)','5 миль, северо-западный 8 баллов','0,5 мили, штиль','8 миль, северо-восточный 5 баллов'],a:0}];
+const DICTS=[
+ {ch:'16',title:'Диктант: позиция',say:'My position: four four degrees four one decimal fife minutes North. Zero tree seven degrees four niner decimal zero minutes East.',text:'My position: 44°41.5\' N, 037°49.0\' E',f:[['Широта, градусы',44],['Широта, минуты',41.5],['Долгота, градусы',37],['Долгота, минуты',49.0]]},
+ {ch:'14',title:'Диктант: курс и скорость',say:'Instruction. Alter course to one fife zero. Reduce speed to eight knots. Over.',text:'INSTRUCTION. Alter course to 150°. Reduce speed to 8 knots. Over.',f:[['Курс, градусы',150],['Скорость, узлы',8]]}];
+
+const CATS=['Все','Навигация','Радиообмен','ЭКНИС и радар','Якорь и швартовка','Аварии'];
+const GL=[
+['heading','курс судна (направление диаметральной плоскости)','My heading is zero-four-five.','Навигация'],
+['course over ground (COG)','путевой угол относительно грунта','COG zero-eight-seven degrees.','Навигация'],
+['speed over ground (SOG)','скорость относительно грунта','SOG one-one knots.','Навигация'],
+['bearing','пеленг','Bearing one-two-zero degrees from the lighthouse.','Навигация'],
+['fairway','фарватер','Keep clear of the fairway.','Навигация'],
+['starboard / port','правый борт / левый борт','Alter course to starboard.','Навигация'],
+['bow / stern','нос / корма','Vessel on your port bow.','Навигация'],
+['abeam','на траверзе','The buoy is abeam to starboard.','Навигация'],
+['draught','осадка','My maximum draught is eight metres.','Навигация'],
+['underway','на ходу','I am underway to the pilot station.','Навигация'],
+['give-way / stand-on vessel','уступающее / привилегированное судно (МППСС)','You are the give-way vessel.','Навигация'],
+['waypoint','путевая точка','Approaching waypoint four.','Навигация'],
+['over','прием, жду ответа','Do you read me? Over.','Радиообмен'],
+['out','конец связи, ответа не жду','Thank you. Out.','Радиообмен'],
+['say again','повторите','Say again your position.','Радиообмен'],
+['stand by','ждите (на канале)','Stand by on VHF channel one-six.','Радиообмен'],
+['correction','исправление','Correction: my ETA is one-five-zero-zero.','Радиообмен'],
+['read back','репетуйте, повторите для проверки','Read back. Over.','Радиообмен'],
+['MAYDAY','сигнал бедствия','MAYDAY, this is motor vessel Ushakov.','Радиообмен'],
+['PAN-PAN','сигнал срочности','PAN-PAN, man overboard.','Радиообмен'],
+['SECURITE','сигнал безопасности','SECURITE, navigational warning.','Радиообмен'],
+['cross track error (XTE)','боковое отклонение от линии пути','XTE zero decimal one miles to starboard.','ЭКНИС и радар'],
+['safety contour','изобата безопасности','Safety contour set to ten metres.','ЭКНИС и радар'],
+['CPA / TCPA','дистанция / время кратчайшего сближения','CPA zero decimal tree miles, TCPA six minutes.','ЭКНИС и радар'],
+['dead reckoning (DR)','счисление','ECDIS is in DR mode.','ЭКНИС и радар'],
+['ENC','электронная навигационная карта','The ENC is not up to date.','ЭКНИС и радар'],
+['AIS target','цель АИС','AIS target lost.','ЭКНИС и радар'],
+['guard zone','охранная зона радара','New target in guard zone.','ЭКНИС и радар'],
+['EBL / VRM','электронный визир направления / подвижный круг дальности','Set the VRM to two miles.','ЭКНИС и радар'],
+['acknowledge','квитировать (подтвердить тревогу)','Acknowledge the alarm.','ЭКНИС и радар'],
+['let go anchor','отдать якорь','Let go starboard anchor.','Якорь и швартовка'],
+['heave up anchor','выбирать якорь','Heave up anchor.','Якорь и швартовка'],
+['shackle','смычка якорной цепи','Tree shackles in water.','Якорь и швартовка'],
+['headline / spring','носовой продольный / шпринг','Send out the headline.','Якорь и швартовка'],
+['make fast','закрепить','Make fast the tug.','Якорь и швартовка'],
+['slack away','потравить','Slack away the stern line.','Якорь и швартовка'],
+['tug','буксир','Two tugs are required.','Якорь и швартовка'],
+['man overboard','человек за бортом','Man overboard on starboard side.','Аварии'],
+['abandon ship','оставить судно','Abandon ship! Go to your muster stations.','Аварии'],
+['muster station','место сбора','Proceed to muster station B.','Аварии'],
+['flooding','поступление воды','Flooding in engine room.','Аварии'],
+['list','крен','I have a list of ten degrees to port.','Аварии'],
+['aground','на мели','I am aground.','Аварии'],
+['adrift','в дрейфе (неуправляемый)','Unlit buoy adrift.','Аварии'],
+['standing into danger','идете навстречу опасности','You are standing into danger.','Аварии']];
+
+const KEY='oow-watchkeeper-v1';
+let S={miles:0,done:{},stats:{},streak:0,last:'',log:[],heard:{}};
+try{const r=localStorage.getItem(KEY);if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const rankOf=m=>{let i=0;RANKS.forEach((r,k)=>{if(m>=r[0])i=k});return i};
+const today=()=>new Date().toISOString().slice(0,10);
+const watchWord=n=>{const a=n%10,b=n%100;return (a==1&&b!=11)?'вахта':(a>=2&&a<=4&&(b<12||b>14))?'вахты':'вахт'};
+function chips(){document.getElementById('cMiles').textContent=S.miles;document.getElementById('cStreak').textContent=S.streak+' '+watchWord(S.streak)}
+function stat(topic,ok){const s=S.stats[topic]||(S.stats[topic]={c:0,t:0});s.t++;if(ok)s.c++}
+
+const ICONS={route:'<path d="M5 19c3-1 3-6 7-7s4-5 7-7" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="5" cy="19" r="2" fill="currentColor"/><circle cx="19" cy="5" r="2" fill="currentColor"/>',
+radio:'<rect x="6" y="7" width="12" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 7V2" stroke="currentColor" stroke-width="2"/><rect x="9" y="10" width="6" height="4" fill="currentColor"/>',
+book:'<path d="M4 5h7v15H4zM13 5h7v15h-7z" fill="none" stroke="currentColor" stroke-width="2"/>',
+log:'<path d="M5 20V10M10 20V4M15 20v-7M20 20v-4" stroke="currentColor" stroke-width="2.4"/>'};
+const TABS=[['route','Маршрут'],['radio','Эфир'],['book','Глоссарий'],['log','Журнал']];
+let tab='route';
+function renderTabs(){document.getElementById('tabs').innerHTML=TABS.map(([k,l])=>`<button class="tab" data-tab="${k}" aria-current="${k==tab}"><svg viewBox="0 0 24 24">${ICONS[k]}</svg>${l}</button>`).join('')}
+document.getElementById('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;tab=b.dataset.tab;try{history.replaceState(null,'','#'+tab)}catch(_){}show()});
+const view=document.getElementById('view');
+let chartRO=null;
+function show(){renderTabs();chips();if(chartRO){chartRO.disconnect();chartRO=null}
+ ({route:vRoute,radio:vRadio,book:vBook,log:vLog})[tab]();window.scrollTo(0,0)}
+
+/* ---------- Маршрут ---------- */
+function status(i){const u=UNITS[i];if(!u.qs.length)return'soon';if(S.done[u.id])return'done';const first=UNITS.findIndex(x=>x.qs.length&&!S.done[x.id]);return first==i?'next':'open'}
+function vRoute(){
+ const ri=rankOf(S.miles),nx=RANKS[ri+1];const pct=nx?Math.round((S.miles-RANKS[ri][0])/(nx[0]-RANKS[ri][0])*100):100;
+ const nDone=UNITS.filter(u=>S.done[u.id]).length;
+ view.innerHTML=`<h1>Маршрут обучения</h1><p class="lead">Каждая путевая точка это урок морского английского по SMCP. Пройдено ${nDone} из ${UNITS.filter(u=>u.qs.length).length}.</p>
+ <div class="panel rankbar"><div class="big">${S.miles}<span style="font-size:15px"> nm</span></div><div><b>${RANKS[ri][1]}</b>${nx?` <span class="note">до звания «${nx[1]}» ${nx[0]-S.miles} nm</span>`:''}</div><div class="meter"><i style="width:${pct}%"></i></div></div>
+ <div class="chart" id="chart"><svg class="bgc" id="chartsvg" aria-hidden="true"></svg>${UNITS.map((u,i)=>{const st=status(i);return `<button class="wp ${st}" data-u="${i}" aria-label="${esc(u.name)}">${st=='done'?'✓':'WP'+(i+1)}</button><div class="wpl" data-l="${i}"><b>${esc(u.name)}</b><span>${st=='done'?'Пройдено, можно повторить':esc(u.sub)}</span></div>`}).join('')}</div>
+ <p class="note" style="margin-top:10px">Учебная карта, не для навигации. Глубины условные.</p>`;
+ const chart=document.getElementById('chart'),svg=document.getElementById('chartsvg');
+ const ROW=112,TOP=44;chart.style.height=(TOP*2+ROW*(UNITS.length-1)+40)+'px';
+ const draw=()=>{const W=chart.clientWidth,H=chart.clientHeight;
+  const pts=UNITS.map((u,i)=>[Math.round(16+32+u.x*(W-96)),TOP+32+i*ROW]);
+  let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+  const wave=(y,amp)=>{let d=`M0 ${y}`;for(let x=0;x<=W;x+=W/6)d+=` Q${x+W/12} ${y+(rnd()-.5)*amp} ${x+W/6} ${y}`;return d};
+  let s=`<path d="${wave(H*.18,40)} L${W} 0 L0 0Z" fill="var(--sea3)"/><path d="${wave(H*.32,50)} L${W} 0 L0 0Z" fill="var(--sea2)" opacity=".9"/>`;
+  s+=`<path d="${wave(H*.18,40)}" fill="none" stroke="var(--mute)" stroke-width="1" stroke-dasharray="5 4" opacity=".6"/>`;
+  s+=`<path d="${wave(H*.62,60)}" fill="none" stroke="var(--mute)" stroke-width="1" stroke-dasharray="2 4" opacity=".5"/>`;
+  s+=`<path d="M${W} ${H*.05} C${W-34} ${H*.1} ${W-14} ${H*.16} ${W-40} ${H*.2} S${W-22} ${H*.3} ${W} ${H*.34}Z" fill="var(--land)" stroke="var(--landedge)"/>`;
+  s+=`<g transform="translate(${W-36} ${H*.2})"><circle r="4" fill="var(--mag)"/><path d="M0 0 L-16 -10 A20 20 0 0 1 -6 -18Z" fill="var(--mag)" opacity=".7"/></g>`;
+  if(W>360)s+=`<text x="${W-50}" y="${H*.2+22}" text-anchor="end" font-size="13" fill="var(--mute)" font-style="italic" style="paint-order:stroke;stroke:var(--bg);stroke-width:4px">м. Дооб</text>`;
+  for(let k=0;k<14;k++){const x=20+rnd()*(W-40),y=20+rnd()*(H-40);if(pts.some(p=>Math.abs(p[0]-x)<60&&Math.abs(p[1]-y)<46))continue;s+=`<text x="${x}" y="${y}" font-size="13" fill="var(--mute)" opacity=".75" font-style="italic">${Math.round(6+rnd()*40)}</text>`}
+  const segs=pts.slice(1).map((p,i)=>{const a=pts[i],doneSeg=S.done[UNITS[i].id];const soon=!UNITS[i+1].qs.length;return `<line x1="${a[0]}" y1="${a[1]}" x2="${p[0]}" y2="${p[1]}" stroke="var(--route)" stroke-width="${doneSeg?4:2.5}" ${soon?'stroke-dasharray="6 6" opacity=".55"':''}/>`;}).join('');
+  s+=segs;
+  const ni=UNITS.findIndex((u,i)=>status(i)=='next');
+  if(ni>=0){const p=pts[ni];s+=`<g transform="translate(${p[0]} ${p[1]-50})"><path d="M0 -12 L5 0 L5 14 L-5 14 L-5 0Z" fill="var(--ink)"/></g>`}
+  svg.innerHTML=s;
+  UNITS.forEach((u,i)=>{const b=chart.querySelector(`[data-u="${i}"]`),l=chart.querySelector(`[data-l="${i}"]`);const [x,y]=pts[i];b.style.left=(x-32)+'px';b.style.top=(y-32)+'px';
+   l.style.top=(y-22)+'px';const av=(x<W/2?W-x-42:x-42)-8;l.style.width=Math.min(av,W*.5)+'px';if(x<W/2){l.style.left=(x+42)+'px';l.style.right='auto';l.style.textAlign='left'}else{l.style.right=(W-x+42)+'px';l.style.left='auto';l.style.textAlign='right'}});
+ };
+ chartRO=new ResizeObserver(draw);chartRO.observe(chart);
+ chart.addEventListener('click',e=>{const b=e.target.closest('[data-u]');if(!b)return;const i=+b.dataset.u;if(!UNITS[i].qs.length)return;startLesson(i)});
+}
+
+/* ---------- Урок ---------- */
+const L=document.getElementById('lesson');let cur=null;
+function startLesson(i){const u=UNITS[i];cur={i,u,k:0,ok:0,earned:0,qs:u.qs.map(q=>Object.assign({},q,{order:q.o?shuffle(q.o.map((_,j)=>j)):null,pool:q.w?shuffle(q.w.map((_,j)=>j)):null}))};L.hidden=false;document.body.style.overflow='hidden';renderQ()}
+function closeLesson(){L.hidden=true;document.body.style.overflow='';cur=null;show()}
+function ecdisScreen(q){const r=q.lvl=='a';return `<div class="ecdis"><div class="bar ${r?'amb':''}"><span>${r?'WARNING':'ALARM'}</span><span>${esc(q.bar)}</span></div>
+ <svg viewBox="0 0 320 150" preserveAspectRatio="xMidYMid slice"><rect width="320" height="150" fill="#0a1d29"/><path d="M0 120 Q80 100 160 112 T320 96 L320 150 L0 150Z" fill="#1d2a17"/><path d="M0 92 Q90 70 170 84 T320 66" fill="none" stroke="#2f6d86" stroke-dasharray="4 4"/>
+ <line x1="20" y1="60" x2="300" y2="48" stroke="#ff8a4c" stroke-width="2"/><circle cx="160" cy="54" r="5" fill="none" stroke="#ff8a4c" stroke-width="2"/>
+ <g transform="translate(150 ${q.bar.includes('CROSS')?76:58}) rotate(88)"><path d="M0 -12 L6 2 L6 12 L-6 12 L-6 2Z" fill="none" stroke="#9fe3ff" stroke-width="2"/><line x1="0" y1="-12" x2="0" y2="-60" stroke="#9fe3ff"/></g>
+ ${q.bar.includes('CPA')?'<g transform="translate(238 30)"><circle r="7" fill="none" stroke="#ffb020" stroke-width="2"/><line x1="0" y1="0" x2="-40" y2="18" stroke="#ffb020"/><text x="10" y="-8" fill="#ffb020" font-size="12" font-family="IBM Plex Mono">07</text></g>':''}</svg>
+ <div class="data">${q.data.map(d=>`<div>${esc(d)}</div>`).join('')}</div></div>`}
+function renderQ(){const c=cur,q=c.qs[c.k],n=c.qs.length;c.sel=null;c.built=[];c.checked=false;
+ const labels={choice:'Выберите ответ',build:'Соберите фразу',alarm:'Тревога на мостике',trap:'Ловушка переводчика'};
+ let body='';
+ if(q.t=='alarm')body+=ecdisScreen(q);
+ if(q.t=='trap')body+=`<div class="trap"><div><small>Оригинал (EN)</small>${esc(q.en)}</div><div class="mt"><small>Машинный перевод</small>${esc(q.mt)}</div></div>`;
+ if(q.t=='build')body+=`<div class="slots" id="slots"></div><div class="pool" id="pool">${q.pool.map(j=>`<button class="tok" data-p="${j}">${esc(q.w[j])}</button>`).join('')}</div>`;
+ else body+=`<div class="opts">${q.order.map(j=>`<button class="opt" data-o="${j}">${esc(q.o[j])}</button>`).join('')}</div>`;
+ L.innerHTML=`<div class="lwrap"><div class="lhead"><button class="x" id="lx" aria-label="Закрыть урок">×</button><div class="segs">${c.qs.map((_,i)=>`<i class="${i<c.k?'on':''}"></i>`).join('')}</div><span class="mono note">${c.k+1}/${n}</span></div>
+ <div class="lbody"><p class="qtype">${labels[q.t]} · ${esc(c.u.name)}</p><p class="qtext">${esc(q.q)}</p>${body}<div id="fb"></div></div>
+ <button class="btn" id="chk" disabled>Проверить</button></div>`;
+ L.scrollTop=0;
+}
+L.addEventListener('click',e=>{if(!cur)return;const c=cur,q=c.qs[c.k];
+ if(e.target.closest('#lx'))return closeLesson();
+ if(e.target.closest('#fin'))return closeLesson();
+ const o=e.target.closest('[data-o]');if(o&&!c.checked){L.querySelectorAll('.opt').forEach(x=>x.classList.remove('sel'));o.classList.add('sel');c.sel=+o.dataset.o;L.querySelector('#chk').disabled=false;return}
+ const p=e.target.closest('[data-p]');if(p&&!c.checked&&!p.classList.contains('used')){c.built.push(+p.dataset.p);p.classList.add('used');drawSlots();return}
+ const sl=e.target.closest('[data-s]');if(sl&&!c.checked){const j=+sl.dataset.s;c.built=c.built.filter(x=>x!==j);L.querySelector(`[data-p="${j}"]`).classList.remove('used');drawSlots();return}
+ const chk=e.target.closest('#chk');if(chk&&!chk.disabled){if(!c.checked)check();else next()}
+});
+function drawSlots(){const c=cur,q=c.qs[c.k];document.getElementById('slots').innerHTML=c.built.map(j=>`<button class="tok" data-s="${j}">${esc(q.w[j])}</button>`).join('');L.querySelector('#chk').disabled=c.built.length!==q.w.length}
+function check(){const c=cur,q=c.qs[c.k];c.checked=true;let ok;
+ if(q.t=='build'){ok=c.built.every((j,i)=>j===i)}else{ok=c.sel===q.a;L.querySelectorAll('.opt').forEach(b=>{const j=+b.dataset.o;if(j===q.a)b.classList.add('right');else if(j===c.sel)b.classList.add('wrong')})}
+ stat(c.u.topic,ok);if(ok){c.ok++;c.earned+=5}
+ const right=q.t=='build'?`<div class="mono" style="margin-top:4px">${esc(q.w.join(' '))}</div>`:'';
+ document.getElementById('fb').innerHTML=`<div class="fb ${ok?'ok':'no'}"><b>${ok?'Верно. +5 nm':'Неверно'}</b>${ok?'':right}${esc(q.e)}</div>`;
+ const b=L.querySelector('#chk');b.textContent=c.k<c.qs.length-1?'Далее':'Завершить';b.disabled=false;b.scrollIntoView({block:'nearest'})}
+function next(){const c=cur;if(c.k<c.qs.length-1){c.k++;renderQ();return}finish()}
+function finish(){const c=cur;const bonus=c.ok>=Math.ceil(c.qs.length*.6)?10:0;c.earned+=bonus;S.miles+=c.earned;
+ if(bonus)S.done[c.u.id]=Math.max(S.done[c.u.id]||0,c.ok);
+ const t=today();if(S.last!==t){const y=new Date(Date.now()-864e5).toISOString().slice(0,10);S.streak=S.last===y?S.streak+1:1;S.last=t}
+ S.log.unshift({d:new Date().toLocaleDateString('ru-RU'),u:c.u.name,r:c.ok+'/'+c.qs.length,m:c.earned});S.log=S.log.slice(0,12);save();
+ L.innerHTML=`<div class="lwrap"><div class="lbody done-screen"><p class="qtype">${esc(c.u.name)}</p><div class="big">+${c.earned} nm</div><p class="qtext" style="margin-top:14px">${bonus?'Путевая точка пройдена':'Точку пройти не удалось'}</p><p class="lead">Верных ответов ${c.ok} из ${c.qs.length}. ${bonus?'Бонус за прохождение +10 nm.':'Нужно не меньше 60%, попробуйте еще раз.'}</p></div><button class="btn" id="fin">К маршруту</button></div>`}
+
+/* ---------- Эфир ---------- */
+let noise=null,ac=null,voices=[],level=1,rate=.95,speaking=false,accent='en-GB';
+const ACC=[['en-GB','Британский'],['en-US','Американский'],['en-IN','Индийский'],['en-AU','Австралийский'],['en-IE','Ирландский'],['en-ZA','Южноафриканский']];
+const normL=s=>String(s||'').replace('_','-').toLowerCase();
+function pickVoice(){return voices.find(v=>normL(v.lang)==accent.toLowerCase())||null}
+const hasTTS='speechSynthesis' in window;
+function loadVoices(){if(!hasTTS)return;voices=speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang));
+ const sel=document.getElementById('voice');if(sel)sel.innerHTML=ACC.map(([l,n])=>{const has=voices.some(v=>normL(v.lang)==l.toLowerCase());return `<option value="${l}" ${l==accent?'selected':''}>${n}${voices.length&&!has?' (нет голоса)':''}</option>`}).join('');
+ const note=document.getElementById('vnote');if(note){const v=pickVoice();note.textContent=v?'Звучит: '+v.name+'. Английских голосов на устройстве: '+voices.length+'.':'Для этого акцента на устройстве нет отдельного голоса, браузер подставит ближайший. В Windows английских голосов мало: больше акцентов в браузере Edge или на телефоне.'}}
+if(hasTTS){loadVoices();speechSynthesis.onvoiceschanged=loadVoices;let tries=0;const poll=setInterval(()=>{loadVoices();if(voices.length>1||++tries>12)clearInterval(poll)},400)}
+function noiseOn(){if(!level)return;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();const len=ac.sampleRate*2,buf=ac.createBuffer(1,len,ac.sampleRate),d=buf.getChannelData(0);for(let i=0;i<len;i++)d[i]=Math.random()*2-1;
+ const src=ac.createBufferSource();src.buffer=buf;src.loop=true;const bp=ac.createBiquadFilter();bp.type='bandpass';bp.frequency.value=1600;bp.Q.value=.6;const g=ac.createGain();const base=level==1?.035:.11;g.gain.value=.25;g.gain.setTargetAtTime(base,ac.currentTime+.18,.05);
+ src.connect(bp).connect(g).connect(ac.destination);src.start();const iv=setInterval(()=>{g.gain.setTargetAtTime(base*(.6+Math.random()*.9),ac.currentTime,.03)},120);noise={src,g,iv}}catch(e){noise=null}}
+function noiseOff(){if(!noise)return;try{const n=noise;clearInterval(n.iv);n.g.gain.setTargetAtTime(.25,ac.currentTime,.01);setTimeout(()=>n.src.stop(),180)}catch(e){}noise=null}
+function sigAnim(on){document.querySelectorAll('.sig').forEach(s=>s.classList.toggle('on',on))}
+function say(text,ch){if(!hasTTS)return;speechSynthesis.cancel();noiseOff();const lcd=document.getElementById('lcdch');if(lcd)lcd.textContent=ch;
+ const u=new SpeechSynthesisUtterance(text);u.lang=accent;const pv=pickVoice();if(pv)u.voice=pv;u.rate=rate;
+ u.onend=u.onerror=()=>{noiseOff();sigAnim(false);speaking=false};noiseOn();sigAnim(true);speaking=true;setTimeout(()=>speechSynthesis.speak(u),280)}
+function vRadio(){
+ view.innerHTML=`<h1>Эфир</h1><p class="lead">Аудирование как на вахте: помехи УКВ, разные голоса, цифры по SMCP. Слушайте, отвечайте, проверяйте по тексту.</p>
+ <div class="radio"><div class="lcd"><small>CH</small><div class="ch" id="lcdch">16</div><small>25W · DSC</small></div><div class="rinfo"><b>VHF · Novorossiysk</b><div class="note" style="color:#9fb0ba">Канал 16: бедствие и вызов. Канал 14: СУДС (учебный пример).</div><div class="sig">${[8,12,16,20,24].map(h=>`<i style="height:${h}px"></i>`).join('')}</div></div></div>
+ ${hasTTS?'':'<div class="fb no"><b>Озвучка недоступна</b>Этот браузер не поддерживает синтез речи. Откройте раздел в Chrome или Safari, а пока работайте по тексту.</div>'}
+ <div class="ctrls"><label>Помехи<div class="seg" id="lvl">${['Нет','Слабые','Сильные'].map((t,i)=>`<button data-l="${i}" aria-pressed="${i==level}">${t}</button>`).join('')}</div></label>
+ <label>Акцент<select id="voice"></select><span class="note" id="vnote"></span></label>
+ <label>Скорость<select id="rate"><option value=".8">Медленно</option><option value=".95" selected>Нормально</option><option value="1.1">Быстро, как в эфире</option></select></label></div>
+ <h2>Радиообмен</h2>${CLIPS.map((c,i)=>`<div class="panel clip"><div class="cliphead"><button class="play" data-play="c${i}" aria-label="Слушать"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M5 3l12 7-12 7z" fill="#fff"/></svg></button><div><h3>${esc(c.title)}</h3><div class="meta mono">CH ${c.ch}</div></div></div>
+ <p style="margin:0 0 8px;font-weight:600">${esc(c.q)}</p><div class="opts" data-clip="${i}">${shuffle(c.o.map((_,j)=>j)).map(j=>`<button class="opt" data-co="${j}">${esc(c.o[j])}</button>`).join('')}</div>
+ <details><summary>Показать текст</summary><div class="tx">${esc(c.text)}</div></details></div>`).join('')}
+ <h2>Диктант цифр</h2><p class="lead">Самое опасное место в эфире: одна неверная цифра в позиции или курсе.</p>
+ ${DICTS.map((d,i)=>`<div class="panel clip"><div class="cliphead"><button class="play" data-play="d${i}" aria-label="Слушать"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M5 3l12 7-12 7z" fill="#fff"/></svg></button><div><h3>${esc(d.title)}</h3><div class="meta mono">CH ${d.ch}</div></div></div>
+ <form data-dict="${i}"><div class="dict">${d.f.map((f,j)=>`<label>${esc(f[0])}<input id="d${i}f${j}" inputmode="decimal" autocomplete="off"></label>`).join('')}</div><button class="btn ghost" type="submit">Проверить</button><div class="dres"></div></form>
+ <details><summary>Показать текст</summary><div class="tx">${esc(d.text)}</div></details></div>`).join('')}
+ <h2>Реальные записи</h2><div class="panel links"><p class="note" style="margin-top:0">Настоящие переговоры нельзя встроить в приложение без прав на запись. Пока их можно слушать по ссылкам. В следующей версии планируется собственная запись реплик на рациях с преподавателем.</p>
+ <a href="https://www.youtube.com/results?search_query=VTS+VHF+radio+communication+ship+real">Переговоры с СУДС (VTS), YouTube</a>
+ <a href="https://www.youtube.com/results?search_query=mayday+call+ship+VHF+recording">Реальные вызовы MAYDAY, YouTube</a>
+ <a href="https://www.youtube.com/results?search_query=pilot+boarding+VHF+communication+SMCP">Связь с лоцманом, YouTube</a></div>`;
+ loadVoices();
+}
+view.addEventListener('click',e=>{if(tab!=='radio')return;
+ const l=e.target.closest('[data-l]');if(l&&l.closest('#lvl')){level=+l.dataset.l;document.querySelectorAll('#lvl button').forEach(b=>b.setAttribute('aria-pressed',b===l));return}
+ const p=e.target.closest('[data-play]');if(p){const id=p.dataset.play,it=id[0]=='c'?CLIPS[+id.slice(1)]:DICTS[+id.slice(1)];say(it.say,it.ch);return}
+ const o=e.target.closest('[data-co]');if(o){const box=o.parentElement;if(box.dataset.answered)return;box.dataset.answered=1;const ci=+box.dataset.clip,c=CLIPS[ci],j=+o.dataset.co,ok=j===c.a;
+  box.querySelectorAll('.opt').forEach(b=>{const k=+b.dataset.co;if(k===c.a)b.classList.add('right');else if(k===j)b.classList.add('wrong')});
+  stat('Эфир',ok);if(ok&&!S.heard['c'+ci]){S.heard['c'+ci]=1;S.miles+=5}save();chips()}});
+view.addEventListener('change',e=>{if(e.target.id=='voice'){accent=e.target.value;loadVoices()}if(e.target.id=='rate')rate=+e.target.value});
+view.addEventListener('submit',e=>{const f=e.target.closest('[data-dict]');if(!f)return;e.preventDefault();const i=+f.dataset.dict,d=DICTS[i];let good=0;
+ d.f.forEach((fl,j)=>{const inp=document.getElementById(`d${i}f${j}`);const v=parseFloat(String(inp.value).replace(',','.'));const ok=Math.abs(v-fl[1])<1e-6;if(ok)good++;inp.style.borderColor=ok?'var(--ok)':'var(--bad)'});
+ const all=good===d.f.length;stat('Эфир',all);if(all&&!S.heard['d'+i]){S.heard['d'+i]=1;S.miles+=10}save();chips();
+ f.querySelector('.dres').innerHTML=`<div class="fb ${all?'ok':'no'}"><b>${all?'Все цифры верны':'Верно '+good+' из '+d.f.length}</b>${all?'':'Сверьтесь с текстом и послушайте еще раз.'}</div>`});
+
+/* ---------- Глоссарий ---------- */
+let cat='Все',qstr='';
+function vBook(){view.innerHTML=`<h1>Глоссарий</h1><p class="lead">${GL.length} терминов мостика, радиообмена и цифровых систем. Нажмите на динамик, чтобы услышать произношение.</p>
+ <input id="gq" type="search" placeholder="Поиск: bearing, якорь, CPA" value="${esc(qstr)}" aria-label="Поиск по глоссарию">
+ <div class="cats" id="cats">${CATS.map(c=>`<button class="cat" data-c="${esc(c)}" aria-pressed="${c==cat}">${esc(c)}</button>`).join('')}</div><div id="glist"></div>`;drawGl()}
+function drawGl(){const q=qstr.trim().toLowerCase();const items=GL.filter(g=>(cat=='Все'||g[3]==cat)&&(!q||(g[0]+' '+g[1]+' '+g[2]).toLowerCase().includes(q)));
+ document.getElementById('glist').innerHTML=items.length?items.map(g=>`<div class="term"><b>${esc(g[0])}</b><span class="ru">${esc(g[1])}</span><span class="ex">${esc(g[2])}</span>${cat=='Все'?`<span class="tag">${esc(g[3])}</span>`:''}<button class="say" data-say="${esc(g[0].replace(/\(.*?\)/,'')+'. '+g[2])}" aria-label="Произнести"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M3 8h3l5-4v12l-5-4H3z" fill="currentColor"/><path d="M14 7c1.5 1.5 1.5 4.5 0 6" stroke="currentColor" stroke-width="1.6" fill="none"/></svg></button></div>`).join(''):'<p class="lead" style="margin-top:16px">Ничего не найдено. Попробуйте английский термин или другую категорию.</p>'}
+view.addEventListener('input',e=>{if(e.target.id=='gq'){qstr=e.target.value;drawGl()}});
+view.addEventListener('click',e=>{if(tab!=='book')return;const c=e.target.closest('[data-c]');if(c){cat=c.dataset.c;document.querySelectorAll('.cat').forEach(b=>b.setAttribute('aria-pressed',b===c));drawGl();return}
+ const s=e.target.closest('[data-say]');if(s&&hasTTS){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(s.dataset.say);u.lang=accent;const pv=pickVoice();if(pv)u.voice=pv;u.rate=.9;speechSynthesis.speak(u)}});
+
+/* ---------- Журнал ---------- */
+let confirmReset=false;
+function vLog(){const ri=rankOf(S.miles);const tot=Object.values(S.stats).reduce((a,s)=>a+s.t,0);
+ const topics=[...UNITS.filter(u=>u.topic).map(u=>u.topic),'Эфир'];
+ view.innerHTML=`<h1>Судовой журнал</h1><p class="lead">Звание: <b>${RANKS[ri][1]}</b>. Здесь видно, какие темы держат курс, а какие сносит.</p>
+ <div class="stats"><div class="panel stat"><div class="n">${S.miles}</div><div class="l">морских миль</div></div><div class="panel stat"><div class="n">${S.streak}</div><div class="l">${watchWord(S.streak)} подряд</div></div><div class="panel stat"><div class="n">${Object.keys(S.done).length}/${UNITS.filter(u=>u.qs.length).length}</div><div class="l">путевых точек</div></div></div>
+ <h2>Точность по темам</h2><div class="panel">${tot?topics.map(t=>{const s=S.stats[t];const p=s&&s.t?Math.round(s.c/s.t*100):null;return `<div class="row"><span>${esc(t)}</span><div class="meter"><i style="width:${p||0}%;background:${p===null?'transparent':p<60?'var(--bad)':p<85?'var(--route)':'var(--ok)'}"></i></div><span class="v">${p===null?'нет':p+'%'}</span></div>`}).join(''):'<p class="lead" style="margin:0">Записей пока нет. Пройдите первую путевую точку на маршруте, и здесь появится разбор по темам.</p>'}</div>
+ <h2>Последние вахты</h2><div>${S.log.length?S.log.map(l=>`<div class="log"><span>${esc(l.u)}<br><span class="note">${esc(l.d)}</span></span><span class="mono">${esc(l.r)} · +${l.m} nm</span></div>`).join(''):'<p class="lead">Журнал пуст.</p>'}</div>
+ <div style="margin-top:24px"><button class="btn ghost" id="reset">${confirmReset?'Точно стереть весь прогресс? Нажмите еще раз':'Сбросить прогресс'}</button></div>
+ <p class="note" style="margin-top:10px">Прогресс хранится только на этом устройстве.</p>`}
+view.addEventListener('click',e=>{if(tab!=='log'||!e.target.closest('#reset'))return;if(!confirmReset){confirmReset=true;vLog();return}
+ confirmReset=false;S={miles:0,done:{},stats:{},streak:0,last:'',log:[],heard:{}};save();show()});
+
+const h=(location.hash||'').slice(1);if(TABS.some(t=>t[0]==h))tab=h;
+window.addEventListener('hashchange',()=>{const k=location.hash.slice(1);if(TABS.some(t=>t[0]==k)){tab=k;show()}});
+show();
+}
+</script>
+
+<script>try{const tg=window.Telegram&&Telegram.WebApp;if(tg&&tg.initData!==undefined){tg.ready();tg.expand();if(tg.colorScheme)document.documentElement.dataset.theme=tg.colorScheme}}catch(e){}</script>
+</body></html>
